@@ -1,22 +1,24 @@
 import React from 'react';
+import ContactoItem from './ContactoItem';
 
-function ContactList({ contactos }) {
-    return (
-        <div>
-            <h3>Contactos Guardados</h3>
-            <ul>
-                {contactos.length > 0 ? (
-                    contactos.map((contacto) => (
-                        <li key={contacto.id}>
-                            <strong>{contacto.nombre}</strong> ({contacto.email}) - {contacto.telefono}
-                        </li>
-                    ))
-                ) : (
-                    <p>No hay contactos para mostrar.</p>
-                )}
-            </ul>
-        </div>
-    );
-}
+const ContactoList = ({ contactos, onEdit, onDelete }) => {
+  if (contactos.length === 0) {
+    return <p>No hay contactos guardados</p>;
+  }
 
-export default ContactList;
+  return (
+    <div className="contacto-list">
+      <h2>Lista de Contactos</h2>
+      {contactos.map(contacto => (
+        <ContactoItem
+          key={contacto.id}
+          contacto={contacto}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
+      ))}
+    </div>
+  );
+};
+
+export default ContactoList;

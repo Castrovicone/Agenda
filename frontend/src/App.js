@@ -1,37 +1,83 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import axios from 'axios';
-import ContactForm from './components/ContactForm';
-import ContactList from './components/ContactList';
-import './App.css'; // Opcional: para estilos
+import React, { useState, useEffect } from 'react';
+import { contactosService } from './services/api';
+import ContactoForm from './components/ContactoForm';
+import ContactoList from './components/ContactoList';
+import './App.css';
 
 function App() {
-    const [contactos, setContactos] = useState([]);
+  const [contactos, setContactos] = useState([]);
+  const [editingContacto, setEditingContacto] = useState(null);
+  const [showForm, setShowForm] = useState(false);
 
-    // Función para obtener los contactos de la API
-    const fetchContactos = useCallback(async () => {
-        try {
-            const response = await axios.get('http://127.0.0.1:8000/contactos/');
-            setContactos(response.data);
-        } catch (error) {
-            console.error("Error al obtener los contactos:", error);
-        }
-    }, []);
+  useEffect(() => {
+    loadContactos();
+  }, []);
 
-    // useEffect para cargar los contactos al iniciar el componente
-    useEffect(() => {
-        fetchContactos();
-    }, [fetchContactos]);
+  const loadContactos = async () => {
+    try {
+      const response = await contactosService.getContactos();
+      setContactos(response.data);
+    } catch (error) {
+      console.error('Error al cargar contactos:', error);
+    }
+  };
 
-    return (
-        <div className="App">
-            <header className="App-header">
-                <h1>Agenda de Contactos</h1>
-                <ContactForm onContactAdded={fetchContactos} />
-                <hr />
-                <ContactList contactos={contactos} />
-            </header>
-        </div>
-    );
+  const handleCreate = () => {
+    setEditingContacto(null);
+    setShowForm(true);
+  };
+
+  const handleEdit = (contacto) => {
+    setEditingContacto(contacto);
+    setShowForm(true);
+  };
+
+  const handleSave = () => {
+    setShowForm(false);
+    setEditingContacto(null);
+    loadContactos();
+  };
+
+  const handleCancel = () => {
+    setShowForm(false);
+    setEditingContacto(null);
+  };
+
+  const handleDelete = async (id) => {
+    if (window.confirm('¿Estás seguro de eliminar este contacto?')) {
+      try {
+        await contactosService.deleteContacto(id);
+        loadContactos();
+      } catch (error) {
+        console.error('Error al eliminar contacto:', error);
+      }
+    }
+  };
+
+  return (
+    <div className="App">
+      <header>
+        <h1>📒 Agenda de Contactos</h1>
+        <button onClick={handleCreate}>➕ Nuevo Contacto</button>
+      </header>
+
+      <main>
+        {showForm ? (
+          <ContactoForm
+            contacto={editingContacto}
+            onSave={handleSave}
+            onCancel={handleCancel}
+          />
+        ) : (
+          <ContactoList
+            contactos={contactos}
+            onEdit={handleEdit}
+            onDelete={handleDelete}
+          />
+        )}
+      </main>
+    </div>
+  );
 }
 
 export default App;

@@ -1,39 +1,71 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import { contactosService } from '../services/api';
 
-function ContactForm({ onContactAdded }) {
-    const [nombre, setNombre] = useState('');
-    const [telefono, setTelefono] = useState('');
-    const [email, setEmail] = useState('');
-    const [error, setError] = useState('');
+const ContactoForm = ({ contacto, onSave, onCancel }) => {
+  const [formData, setFormData] = useState({
+    nombre: contacto?.nombre || '',
+    telefono: contacto?.telefono || '',
+    email: contacto?.email || ''
+  });
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError('');
-        try {
-            const nuevoContacto = { nombre, telefono, email };
-            await axios.post('http://127.0.0.1:8000/contactos/', nuevoContacto);
-            // Limpiar form
-            setNombre('');
-            setTelefono('');
-            setEmail('');
-            onContactAdded();
-        } catch (error) {
-            console.error("Error al agregar el contacto:", error);
-            setError(error.response?.data?.detail || "No se pudo agregar el contacto.");
-        }
-    };
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    try {
+      if (contacto) {
+        await contactosService.updateContacto(contacto.id, formData);
+      } else {
+        await contactosService.createContacto(formData);
+      }
+      onSave();
+      setFormData({ nombre: '', telefono: '', email: '' });
+    } catch (error) {
+      console.error('Error al guardar contacto:', error);
+    }
+  };
 
-    return (
-        <form onSubmit={handleSubmit} style={{ marginBottom: '2rem' }}>
-            <h3>Agregar Nuevo Contacto</h3>
-            <input type="text" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre" required />
-            <input type="tel" value={telefono} onChange={(e) => setTelefono(e.target.value)} placeholder="Teléfono" required />
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" required />
-            <button type="submit">Guardar Contacto</button>
-            {error && <p style={{ color: 'red' }}>{error}</p>}
-        </form>
-    );
-}
+  const handleChange = (e) => {
+    setFormData({
+      ...formData,
+      [e.target.name]: e.target.value
+    });
+  };
 
-export default ContactForm;
+  return (
+    <form onSubmit={handleSubmit} className="contacto-form">
+      <h3>{contacto ? 'Editar Contacto' : 'Nuevo Contacto'}</h3>
+      
+      <input
+        type="text"
+        name="nombre"
+        placeholder="Nombre"
+        value={formData.nombre}
+        onChange={handleChange}
+        required
+      />
+      
+      <input
+        type="tel"
+        name="telefono"
+        placeholder="Teléfono"
+        value={formData.telefono}
+        onChange={handleChange}
+        required
+      />
+      
+      <input
+        type="email"
+        name="email"
+        placeholder="Email (opcional)"
+        value={formData.email}
+        onChange={handleChange}
+      />
+      
+      <div className="form-buttons">
+        <button type="submit">Guardar</button>
+        {contacto && <button type="button" onClick={onCancel}>Cancelar</button>}
+      </div>
+    </form>
+  );
+};
+
+export default ContactoForm;

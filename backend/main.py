@@ -1,52 +1,42 @@
-import os
 from fastapi import FastAPI, HTTPException, Depends
-from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import create_engine, Column, Integer, String
-from sqlalchemy.orm import sessionmaker, Session
 from sqlalchemy.ext.declarative import declarative_base
-from pydantic import BaseModel, EmailStr
-from dotenv import load_dotenv
-from typing import List
+from sqlalchemy.orm import sessionmaker, Session
+from pydantic import BaseModel
+from typing import List, Optional
 
-# --- Configuración de la Base de Datos ---
-DATABASE_URL = os.getenv("DATABASE_URL")
-engine = create_engine(DATABASE_URL)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+# Configuración de SQLite (sin usuario/contraseña)
+DATABASE_URL = "sqlite:///./agenda.db"
+# Se creará automáticamente el archivo agenda.db en tu carpeta
+
 Base = declarative_base()
 
-# --- Modelo de la Base de Datos (SQLAlchemy) ---
-class Contacto(Base):
-    agenda = "contactos"
-    id = Column(Integer, primary_key=True, index=True)
-    nombre = Column(String(100), nullable=False)
+# Modelo de base de datos
+class ContactoDB(Base):
+    __tablename__ = "contactos"
+    
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    nombre = Column(String(100), index=True, nullable=False)
     telefono = Column(String(20), nullable=False)
-    email = Column(String(100), unique=True, nullable=False, index=True)
+    email = Column(String(100), nullable=True)
 
-# Esquema para la creación de un contacto
+# Modelo Pydantic
 class ContactoCreate(BaseModel):
     nombre: str
     telefono: str
-    email: EmailStr
+    email: Optional[str] = None
 
-# Esquema para la lectura de un contacto (incluye el ID)
-class ContactoSchema(ContactoCreate):
+class Contacto(ContactoCreate):
     id: int
+    
     class Config:
-        orm_mode = True # Permite que Pydantic lea datos desde modelos ORM
+        orm_mode = True
 
-# --- Inicialización de FastAPI ---
-app = FastAPI(title="API de Agenda de Contactos")
+# Crear engine y sesiones
+engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Configuración de CORS para permitir peticiones desde el frontend de React
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-# --- Lógica de la Base de Datos ---
+# Dependency para obtener la sesión de la BD
 def get_db():
     db = SessionLocal()
     try:
@@ -54,27 +44,76 @@ def get_db():
     finally:
         db.close()
 
-# --- Endpoints de la API ---
+app = FastAPI()
 
-@app.post("/contactos/", response_model=ContactoSchema, status_code=201)
+@app.on_event("startup")
+def startup():
+    # Crear las tablas si no existen
+    Base.metadata.create_all(bind=engine)
+    print("✅ Tablas creadas correctamente en SQLite")
+    print("📁 Base de datos: agenda.db")
+
+# Endpoints
+@app.get("/")
+def read_root():
+    return {"Castro-Escorcia": "Agenda de Contactos con SQLite: No tenemos usuario MYSQL :("}
+
+@app.post("/contactos/", response_model=Contacto)
 def crear_contacto(contacto: ContactoCreate, db: Session = Depends(get_db)):
-    """
-    Crea un nuevo contacto en la base de datos.
-    """
-    db_contacto = db.query(Contacto).filter(Contacto.email == contacto.email).first()
-    if db_contacto:
-        raise HTTPException(status_code=400, detail="El correo electrónico ya está registrado")
+    try:
+        db_contacto = ContactoDB(**contacto.dict())
+        db.add(db_contacto)
+        db.commit()
+        db.refresh(db_contacto)
+        return db_contacto
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al crear contacto: {str(e)}")
 
-    nuevo_contacto = Contacto(**contacto.dict())
-    db.add(nuevo_contacto)
-    db.commit()
-    db.refresh(nuevo_contacto)
-    return nuevo_contacto
+@app.get("/contactos/", response_model=List[Contacto])
+def obtener_contactos(db: Session = Depends(get_db)):
+    try:
+        return db.query(ContactoDB).all()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error al obtener contactos: {str(e)}")
 
-@app.get("/contactos/", response_model=List[ContactoSchema])
-def obtener_contactos(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    """
-    Obtiene una lista de todos los contactos.
-    """
-    contactos = db.query(Contacto).offset(skip).limit(limit).all()
-    return contactos
+@app.get("/contactos/{contacto_id}", response_model=Contacto)
+def obtener_contacto(contacto_id: int, db: Session = Depends(get_db)):
+    try:
+        contacto = db.query(ContactoDB).filter(ContactoDB.id == contacto_id).first()
+        if contacto is None:
+            raise HTTPException(status_code=404, detail="Contacto no encontrado")
+        return contacto
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error al obtener contacto: {str(e)}")
+
+@app.put("/contactos/{contacto_id}", response_model=Contacto)
+def actualizar_contacto(contacto_id: int, contacto_actualizado: ContactoCreate, db: Session = Depends(get_db)):
+    try:
+        contacto = db.query(ContactoDB).filter(ContactoDB.id == contacto_id).first()
+        if contacto is None:
+            raise HTTPException(status_code=404, detail="Contacto no encontrado")
+        
+        for key, value in contacto_actualizado.dict().items():
+            setattr(contacto, key, value)
+        
+        db.commit()
+        db.refresh(contacto)
+        return contacto
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al actualizar contacto: {str(e)}")
+
+@app.delete("/contactos/{contacto_id}")
+def eliminar_contacto(contacto_id: int, db: Session = Depends(get_db)):
+    try:
+        contacto = db.query(ContactoDB).filter(ContactoDB.id == contacto_id).first()
+        if contacto is None:
+            raise HTTPException(status_code=404, detail="Contacto no encontrado")
+        
+        db.delete(contacto)
+        db.commit()
+        return {"message": "Contacto eliminado correctamente"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Error al eliminar contacto: {str(e)}")
